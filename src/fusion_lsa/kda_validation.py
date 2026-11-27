@@ -12,7 +12,27 @@ DEFAULT_PATCHED_SRC = (
     "artifacts-20261126/final/kimi_k3_patched.py"
 )
 PATCHED_SRC_ENV = "KIMI_K3_PATCHED_SRC"
-REQUIRED_FUNCS = ("_torch_seq_kda", "_torch_chunk_kda", "_kda_post_gate")
+
+
+def _kda_post_gate(raw_gate, h, a_log, dt_bias, lower_bound):
+    # Placeholder: the real gate lives in the deployed kimi_k3_patched.py.
+    # extract_patched_kda callers bind the extracted one over this name
+    # (fusion_lsa.kda_validation._kda_post_gate = ns["_kda_post_gate"]);
+    # when the v2 sources are copied into the patched file the real
+    # definition there takes precedence at call time.
+    raise NameError(
+        "_kda_post_gate is not bound; inject it from extract_patched_kda"
+    )
+
+
+REQUIRED_FUNCS = (
+    "_torch_seq_kda",
+    "_torch_chunk_kda",
+    "_torch_chunk_kda_v2",
+    "_torch_spec_kda",
+    "_torch_spec_kda_v2",
+    "_kda_post_gate",
+)
 
 
 def patched_src_path():
@@ -338,3 +358,162 @@ def serving_slice_chain(ns, t, slice_len, seed=7, h=8, kk=128, vv=128):
         # chunked bypass transposes internally, so no transpose here.
         "state": dev_stats(s_ref, state),
     }
+
+
+def _torch_chunk_kda_v2(q, k, v, raw_gate, beta, initial_state, cu_seqlens, a_log, dt_bias, lower_bound):
+    # Vectorized rewrite of _torch_chunk_kda (issue: debug-grade slowness).
+    # Two changes against the validation-grade version:
+    # 1. the per-row 63-iteration intra-chunk correction becomes one batched
+    #    triangular solve: with A strictly lower triangular, the corrected
+    #    matrix M satisfies M = A + L M, i.e. (I - L) M = A, so
+    #    M = solve_triangular(I - L, A, unitriangular=True).
+    # 2. the chunk-carried matrices (corrected A, w, u) are computed with a
+    #    single batched matmul per call instead of per chunk.
+    # The sequential chunk loop keeps only the 5-op state recurrence, which is
+    # not batchable: the decay is per-channel, so the inter-chunk factor is a
+    # matrix, not a scalar.
+    import logging
+
+    _log = logging.getLogger(__name__)
+    BT = 64
+    h = q.shape[2]
+    kk = q.shape[-1]
+    vv = v.shape[-1]
+    scale = kk ** -0.5
+    qn = torch.nn.functional.normalize(q.float(), p=2, dim=-1) * scale
+    kn = torch.nn.functional.normalize(k.float(), p=2, dim=-1)
+    vf = v.float()
+    g = _kda_post_gate(raw_gate, h, a_log, dt_bias, lower_bound)
+    bf = beta.float()
+    outs = []
+    finals = []
+    n_seq = len(cu_seqlens) - 1
+    eye = torch.eye(BT, dtype=torch.float, device=q.device)
+    cau = torch.triu(torch.ones(BT, BT, dtype=torch.bool, device=q.device), diagonal=0)
+    cau2 = torch.triu(torch.ones(BT, BT, dtype=torch.bool, device=q.device), diagonal=1)
+    for si in range(n_seq):
+        st, en = int(cu_seqlens[si]), int(cu_seqlens[si + 1])
+        seg_len = en - st
+        nt = (seg_len + BT - 1) // BT
+        if nt == 0:
+            outs.append(torch.zeros(0, h, vv, dtype=torch.float, device=q.device))
+            finals.append(initial_state[si].float().clone())
+            continue
+        pad = nt * BT - seg_len
+        qs = qn[0, st:en]
+        ks = kn[0, st:en]
+        vs = vf[0, st:en]
+        gs = g[0, st:en]
+        bs = bf[0, st:en]
+        if pad:
+            zp = torch.zeros(pad, h, kk, dtype=torch.float, device=q.device)
+            zs = torch.zeros(pad, h, 1, dtype=torch.float, device=q.device)
+            qs = torch.cat([qs, zp], 0)
+            ks = torch.cat([ks, zp], 0)
+            vs = torch.cat([vs, torch.zeros(pad, h, vv, dtype=torch.float, device=q.device)], 0)
+            gs = torch.cat([gs, zp], 0)
+            bs = torch.cat([bs, zs[..., 0]], 0)
+        qc = qs.view(nt, BT, h, kk).permute(2, 0, 1, 3).contiguous()
+        kc = ks.view(nt, BT, h, kk).permute(2, 0, 1, 3).contiguous()
+        vc = vs.view(nt, BT, h, vv).permute(2, 0, 1, 3).contiguous()
+        bc = bs.view(nt, BT, h).permute(2, 0, 1).contiguous()
+        gc = gs.view(nt, BT, h, kk).permute(2, 0, 1, 3).contiguous()
+        gc = gc.cumsum(2)
+        # Phase 1, per chunk (E is [h, BT, BT, K] fp32; batching it over nt
+        # would blow memory, everything downstream of E is batched instead).
+        m_list = []
+        aqk_list = []
+        for n in range(nt):
+            g_n = gc[:, n]
+            E = (g_n[:, :, None, :] - g_n[:, None, :, :]).exp()
+            A = torch.einsum("hcid,hcd,hid->hci", E, kc[:, n], kc[:, n])
+            A = A * bc[:, n][..., None]
+            A = -A.masked_fill(cau, 0)
+            Lm = -A
+            Lm = Lm + eye
+            M = torch.linalg.solve_triangular(Lm, A, upper=False, unitriangular=True)
+            M = (M + eye) * bc[:, n][..., None, :]
+            m_list.append(M)
+            D = (g_n[:, None, :, :] - g_n[:, :, None, :]).exp()
+            Aqk = torch.einsum("hjcd,hcd,hjd->hcj", D, qc[:, n], kc[:, n])
+            aqk_list.append(Aqk.masked_fill(cau2, 0))
+        M_all = torch.stack(m_list, 1)
+        Aqk_all = torch.stack(aqk_list, 1)
+        # Batched per-chunk carriers: w and u need no sequential state.
+        kg = (gc[:, :, -1:, :] - gc).exp() * kc
+        qg = (gc).exp() * qc
+        kw = gc.exp() * kc
+        w_all = M_all @ kw
+        u_all = M_all @ vc
+        # Phase 2, sequential in chunks only (5 ops per chunk).
+        s = initial_state[si].transpose(-1, -2).float().clone()
+        o = torch.zeros(h, nt, BT, vv, dtype=torch.float, device=q.device)
+        c_last = gc[:, :, -1].exp().unsqueeze(-1)
+        for n in range(nt):
+            v_i = u_all[:, n] - w_all[:, n] @ s
+            o[:, n] = qg[:, n] @ s + Aqk_all[:, n] @ v_i
+            s = s * c_last[:, n] + kg[:, n].transpose(-1, -2) @ v_i
+        o = o.permute(1, 2, 0, 3).contiguous().view(nt * BT, h, vv)[:seg_len]
+        outs.append(o)
+        finals.append(s.transpose(-1, -2))
+    out = torch.cat(outs, dim=0).unsqueeze(0).to(q.dtype)
+    st_out = torch.stack(finals, 0).contiguous()
+    _log.warning("KTORCHCHUNKV2 vectorized chunked bypass used: n_seq=%d T=%d", n_seq, int(cu_seqlens[-1]))
+    return out, st_out
+
+
+def _torch_spec_kda_v2(q, k, v, raw_gate, beta, recurrent_state, spec_qsl_host, state_flat, a_log, dt_bias, lower_bound):
+    # Vectorized rewrite of _torch_spec_kda (verify-path bypass). Same math
+    # and slot semantics: each sequence chains from its state_flat entry and
+    # every token writes its post-state back to its own slot. The per-token
+    # python loop becomes a loop over verify steps (max seq len, <=4 in
+    # serving), with all active sequences batched into one set of ops per
+    # step. State chains stay sequential per sequence: the decay is
+    # per-channel, so tokens inside one sequence cannot be batched together.
+    import logging
+
+    import torch.nn.functional as f_torch
+
+    _log = logging.getLogger(__name__)
+    h = q.shape[2]
+    scale = q.shape[-1] ** -0.5
+    qn = f_torch.normalize(q.float(), p=2, dim=-1) * scale
+    kn = f_torch.normalize(k.float(), p=2, dim=-1)
+    vf = v.float()
+    ge = _kda_post_gate(raw_gate, h, a_log, dt_bias, lower_bound).exp()
+    bf = beta.float()
+    dev = q.device
+    segs = [int(spec_qsl_host[i + 1] - spec_qsl_host[i]) for i in range(len(spec_qsl_host) - 1)]
+    n_seq = len(segs)
+    total = int(spec_qsl_host[-1])
+    max_seg = max(segs) if segs else 0
+    starts = []
+    acc = 0
+    for sg in segs:
+        starts.append(acc)
+        acc += sg
+    start_t = torch.tensor(starts, dtype=torch.long, device=dev)
+    seg_t = torch.tensor(segs, dtype=torch.long, device=dev)
+    slot_t = torch.tensor([int(x) for x in state_flat], dtype=torch.long, device=dev)
+    out_buf = torch.zeros(total, h, vf.shape[-1], dtype=torch.float, device=dev)
+    if n_seq > 0 and max_seg > 0:
+        s = recurrent_state[slot_t[start_t]].transpose(-1, -2).float().clone()
+        for t in range(max_seg):
+            act = (seg_t > t).nonzero(as_tuple=True)[0]
+            if act.numel() == 0:
+                break
+            p = start_t[act] + t
+            q_t = qn[0, p]
+            k_t = kn[0, p]
+            v_t = vf[0, p]
+            g_t = ge[0, p]
+            b_t = bf[0, p]
+            s_a = s[act] * g_t.unsqueeze(-1)
+            kv = (k_t.unsqueeze(-1) * s_a).sum(-2)
+            s_a = s_a + (b_t.unsqueeze(-1) * k_t).unsqueeze(-1) * (v_t - kv).unsqueeze(-2)
+            out_buf[p] = (q_t.unsqueeze(-1) * s_a).sum(-2)
+            recurrent_state[slot_t[p]] = s_a.transpose(-1, -2)
+            s[act] = s_a
+    out = out_buf.unsqueeze(0).to(q.dtype)
+    _log.warning("KTORCHSPECV2 vectorized spec verify bypass used: seqs=%d T=%d", n_seq, total)
+    return out
