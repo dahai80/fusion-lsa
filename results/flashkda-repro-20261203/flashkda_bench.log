@@ -1,0 +1,62 @@
+=== flashkda bench start 2026年 12月 03日 星期四 14:10:48 CST ===
+/data/lsa_serve/py312/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:13: FutureWarning: triton.language.extra.cann.extension.atan2 is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.atan2 instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.atan2")
+/data/lsa_serve/py312/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:35: FutureWarning: triton.language.extra.cann.extension.isfinited is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.isfinited instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.isfinited")
+/data/lsa_serve/py312/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:49: FutureWarning: triton.language.extra.cann.extension.finitef is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.finitef instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.finitef")
+triton 3.6.0 torch 2.10.0+cpu
+/data/lsa_serve/py312/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:13: FutureWarning: triton.language.extra.cann.extension.atan2 is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.atan2 instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.atan2")
+/data/lsa_serve/py312/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:35: FutureWarning: triton.language.extra.cann.extension.isfinited is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.isfinited instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.isfinited")
+/data/lsa_serve/py312/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:49: FutureWarning: triton.language.extra.cann.extension.finitef is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.finitef instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.finitef")
+/root/fk-venv/lib/python3.12/site-packages/fla/utils/ascend_ub_manager.py:162: UserWarning: Using fallback UB capacity (65536 bytes): Cannot import tbe.common.platform.get_soc_spec. Source CANN set_env.sh or set ASCEND_UB_CAPACITY_BITS.
+  self._ub_capacity_bits = ub_capacity_bits or self._detect_ub_capacity()
+/data/lsa_serve/py312/lib/python3.12/site-packages/triton/backends/ascend/compiler.py:1557: FutureWarning: Ascend compile option 'has_auto_blockify_blacklist_op' is deprecated and will be removed in a future release; it is ignored; the safety flag is derived by scanning TTIR.
+  normalized = _remove_deprecated_npu_options(options, in_place=True)
+FLA=0.6.0 Triton Ascend=3.6.0.post2
+shape=[8192,96,128] warmup=5 iters=20 repeats=3
+  backend=ascendc initial_state=torch.float32 final_state=torch.float32
+  flash_kda (fp32 state) : mean=5.0468 ms, min=5.0283 ms, max=5.2899 ms
+  chunk_kda : mean=29.7479 ms, min=29.7089 ms, max=30.3769 ms
+  chunk_gated_delta_rule : mean=20.4544 ms, min=20.2783 ms, max=21.0126 ms
+varlen shape=[8192,96,128] seq_lens=[1300, 547, 2048, 963, 271, 3063] warmup=5 iters=20 repeats=3
+  backend=ascendc initial_state=torch.float32 final_state=torch.float32
+  flash_kda (fp32 state) : mean=6.5935 ms, min=6.5308 ms, max=7.9268 ms
+  chunk_kda : mean=31.9634 ms, min=31.4136 ms, max=33.1484 ms
+  chunk_gated_delta_rule : mean=21.4042 ms, min=21.0392 ms, max=27.3007 ms
+varlen shape=[8192,96,128] seq_lens=[1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024] warmup=5 iters=20 repeats=3
+  backend=ascendc initial_state=torch.float32 final_state=torch.float32
+  flash_kda (fp32 state) : mean=5.3608 ms, min=5.3354 ms, max=5.3947 ms
+  chunk_kda : mean=30.3738 ms, min=30.3158 ms, max=31.4315 ms
+  chunk_gated_delta_rule : mean=21.6335 ms, min=20.9415 ms, max=27.2853 ms
+=== H=64 pass 2026年 12月 03日 星期四 14:12:43 CST ===
+/data/lsa_serve/py312/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:13: FutureWarning: triton.language.extra.cann.extension.atan2 is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.atan2 instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.atan2")
+/data/lsa_serve/py312/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:35: FutureWarning: triton.language.extra.cann.extension.isfinited is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.isfinited instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.isfinited")
+/data/lsa_serve/py312/lib/python3.12/site-packages/triton/language/extra/cann/extension/math_ops.py:49: FutureWarning: triton.language.extra.cann.extension.finitef is deprecated and will be removed in the next release; use triton.language.extra.cann.libdevice.finitef instead.
+  @_deprecated(replacement="triton.language.extra.cann.libdevice.finitef")
+/root/fk-venv/lib/python3.12/site-packages/fla/utils/ascend_ub_manager.py:162: UserWarning: Using fallback UB capacity (65536 bytes): Cannot import tbe.common.platform.get_soc_spec. Source CANN set_env.sh or set ASCEND_UB_CAPACITY_BITS.
+  self._ub_capacity_bits = ub_capacity_bits or self._detect_ub_capacity()
+/data/lsa_serve/py312/lib/python3.12/site-packages/triton/backends/ascend/compiler.py:1557: FutureWarning: Ascend compile option 'has_auto_blockify_blacklist_op' is deprecated and will be removed in a future release; it is ignored; the safety flag is derived by scanning TTIR.
+  normalized = _remove_deprecated_npu_options(options, in_place=True)
+FLA=0.6.0 Triton Ascend=3.6.0.post2
+shape=[8192,64,128] warmup=5 iters=20 repeats=3
+  backend=ascendc initial_state=torch.float32 final_state=torch.float32
+  flash_kda (fp32 state) : mean=3.4356 ms, min=3.4098 ms, max=3.9399 ms
+  chunk_kda : mean=24.8490 ms, min=24.2757 ms, max=25.4998 ms
+  chunk_gated_delta_rule : mean=12.3712 ms, min=12.3476 ms, max=12.6313 ms
+varlen shape=[8192,64,128] seq_lens=[1300, 547, 2048, 963, 271, 3063] warmup=5 iters=20 repeats=3
+  backend=ascendc initial_state=torch.float32 final_state=torch.float32
+  flash_kda (fp32 state) : mean=4.8042 ms, min=4.5737 ms, max=10.5849 ms
+  chunk_kda : mean=22.5347 ms, min=22.3366 ms, max=23.6375 ms
+  chunk_gated_delta_rule : mean=13.2709 ms, min=13.1217 ms, max=15.9277 ms
+varlen shape=[8192,64,128] seq_lens=[1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024] warmup=5 iters=20 repeats=3
+  backend=ascendc initial_state=torch.float32 final_state=torch.float32
+  flash_kda (fp32 state) : mean=3.7490 ms, min=3.6732 ms, max=5.1428 ms
+  chunk_kda : mean=25.0539 ms, min=24.2435 ms, max=25.9435 ms
+  chunk_gated_delta_rule : mean=13.2832 ms, min=12.9545 ms, max=19.9677 ms
+FLASHKDA-BENCH-DONE 2026年 12月 03日 星期四 14:14:02 CST
