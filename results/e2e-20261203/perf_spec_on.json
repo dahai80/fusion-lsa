@@ -1,0 +1,33 @@
+[
+  {
+    "tag": "spec_on",
+    "prompt_len": 2037,
+    "out": 256,
+    "wall": 38.71,
+    "decode_tps": 6.6,
+    "prefill_e2e_tps": 52.6
+  },
+  {
+    "tag": "spec_on",
+    "prompt_len": 8071,
+    "out": 256,
+    "wall": 45.26,
+    "decode_tps": 5.7,
+    "prefill_e2e_tps": 178.3
+  },
+  {
+    "tag": "spec_on",
+    "prompt_len": 32208,
+    "out": 118,
+    "wall": 27.92,
+    "decode_tps": 4.2,
+    "prefill_e2e_tps": 1153.5
+  },
+  {
+    "tag": "spec_on",
+    "case": "decode_steady",
+    "out": 512,
+    "wall": 22.31,
+    "decode_tps": 22.9
+  }
+]
