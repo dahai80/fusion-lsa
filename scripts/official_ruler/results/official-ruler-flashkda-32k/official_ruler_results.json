@@ -1,0 +1,634 @@
+{
+  "harness": "NVIDIA/RULER (official)",
+  "pinned_commit": "db43f92ff634",
+  "tasks": [
+    {
+      "task": "niah",
+      "length": 32768,
+      "hits": 17.0,
+      "total": 20,
+      "accuracy": 0.85,
+      "details": [
+        {
+          "hit": false,
+          "score": 0.0,
+          "pred": "The special magic number for typical-toilet mentioned in the provided text is 4823498",
+          "golden": [
+            "4226067"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for typical-toilet mentioned in the provided text is 4823498",
+          "golden": [
+            "4823498"
+          ]
+        },
+        {
+          "hit": false,
+          "score": 0.0,
+          "pred": "The special magic number for typical-toilet mentioned in the provided text is 4823498",
+          "golden": [
+            "2694522"
+          ]
+        },
+        {
+          "hit": false,
+          "score": 0.0,
+          "pred": "The special magic number for typical-toilet mentioned in the provided text is 4823498",
+          "golden": [
+            "7120868"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for knowledgeable-hometown mentioned in the provided text is 4514944",
+          "golden": [
+            "4514944"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for strong-hive mentioned in the provided text is 3871230",
+          "golden": [
+            "3871230"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for disgusted-buckle mentioned in the provided text is 8755439",
+          "golden": [
+            "8755439"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for terrible-online mentioned in the provided text is 4684531",
+          "golden": [
+            "4684531"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for flaky-endoderm mentioned in the provided text is 1538552",
+          "golden": [
+            "1538552"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for grandiose-clave mentioned in the provided text is 2110460",
+          "golden": [
+            "2110460"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for fair-yogurt mentioned in the provided text is 9375710",
+          "golden": [
+            "9375710"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for deafening-radish mentioned in the provided text is 5443951",
+          "golden": [
+            "5443951"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for shiny-fleece mentioned in the provided text is 5408072",
+          "golden": [
+            "5408072"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for solid-sanction mentioned in the provided text is 7700828",
+          "golden": [
+            "7700828"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for dark-boyhood mentioned in the provided text is 9548432",
+          "golden": [
+            "9548432"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for annoying-doorbell mentioned in the provided text is 2839607",
+          "golden": [
+            "2839607"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for used-postfix mentioned in the provided text is 8082668",
+          "golden": [
+            "8082668"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for lush-tornado mentioned in the provided text is 7402509",
+          "golden": [
+            "7402509"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for rhetorical-industry mentioned in the provided text is 5218028",
+          "golden": [
+            "5218028"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "The special magic number for used-hound mentioned in the provided text is 2921859",
+          "golden": [
+            "2921859"
+          ]
+        }
+      ]
+    },
+    {
+      "task": "vt",
+      "length": 32768,
+      "hits": 17.0,
+      "total": 20,
+      "accuracy": 0.85,
+      "details": [
+        {
+          "hit": false,
+          "score": 0.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 10769, they are: QTYFA,DDROF,STEPT,CVZCA,IRYKS",
+          "golden": [
+            "AJTWY",
+            "KTOPF",
+            "FLAIR",
+            "KEMDQ",
+            "AKOAQ"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 10769, they are: QTYFA,DDROF,STEPT,CVZCA,IRYKS",
+          "golden": [
+            "QTYFA",
+            "DDROF",
+            "STEPT",
+            "CVZCA",
+            "IRYKS"
+          ]
+        },
+        {
+          "hit": false,
+          "score": 0.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 10769, they are: QTYFA,DDROF,STEPT,CVZCA,IRYKS",
+          "golden": [
+            "JXLDE",
+            "NQQXU",
+            "MVPIG",
+            "YHLTO",
+            "RIMIM"
+          ]
+        },
+        {
+          "hit": false,
+          "score": 0.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 10769, they are: QTYFA,DDROF,STEPT,CVZCA,IRYKS",
+          "golden": [
+            "HPMNL",
+            "TISHG",
+            "DFDNT",
+            "EFMSZ",
+            "NHCFF"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 93104, they are: VKBQB,DOHZD,TPUFN,LLWZH,QPTYF",
+          "golden": [
+            "VKBQB",
+            "DOHZD",
+            "TPUFN",
+            "LLWZH",
+            "QPTYF"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 95305, they are: YLOQX,VBEHT,OHDRS,YNMCB,LIGCZ",
+          "golden": [
+            "YLOQX",
+            "VBEHT",
+            "OHDRS",
+            "YNMCB",
+            "LIGCZ"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 81932, they are: SHYVO,LIIZK,NZROK,EJTQT,FOYLS",
+          "golden": [
+            "SHYVO",
+            "LIIZK",
+            "NZROK",
+            "EJTQT",
+            "FOYLS"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 94478, they are: MLDEP,TDBUW,IUGAS,VPRWL,MITJY",
+          "golden": [
+            "MLDEP",
+            "TDBUW",
+            "IUGAS",
+            "VPRWL",
+            "MITJY"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 12747, they are: VCXAD,WZBUG,QKCIR,NYQXM,OQGRH",
+          "golden": [
+            "VCXAD",
+            "WZBUG",
+            "QKCIR",
+            "NYQXM",
+            "OQGRH"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 75725, they are: JRMPG,QLRXM,HOBYZ,HZRLH,ZWCJJ",
+          "golden": [
+            "JRMPG",
+            "QLRXM",
+            "HOBYZ",
+            "HZRLH",
+            "ZWCJJ"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 45773, they are: TRDCQ,BUAJD,XIKFU,WJNHE,XYZHW",
+          "golden": [
+            "TRDCQ",
+            "BUAJD",
+            "XIKFU",
+            "WJNHE",
+            "XYZHW"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 66886, they are: CGAWO,XFBVX,HKDYH,MCXDL,RTYKT",
+          "golden": [
+            "CGAWO",
+            "XFBVX",
+            "HKDYH",
+            "MCXDL",
+            "RTYKT"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 41551, they are: WLRQP,AUGDO,BTFFW,IDXAW,DDGER",
+          "golden": [
+            "WLRQP",
+            "AUGDO",
+            "BTFFW",
+            "IDXAW",
+            "DDGER"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 79092, they are: RHQAZ,WLCSL,XIDDQ,PSJPH,NLUCR",
+          "golden": [
+            "RHQAZ",
+            "WLCSL",
+            "XIDDQ",
+            "PSJPH",
+            "NLUCR"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 51606, they are: DBYOR,KWYKX,BHICN,EMWJO,CHFLO",
+          "golden": [
+            "DBYOR",
+            "KWYKX",
+            "BHICN",
+            "EMWJO",
+            "CHFLO"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 97313, they are: NJLEI,IYPWE,TBCLL,PKFNI,CRPNI",
+          "golden": [
+            "NJLEI",
+            "IYPWE",
+            "TBCLL",
+            "PKFNI",
+            "CRPNI"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 18792, they are: TLLCI,LKQHK,ZEYLR,JLCLK,CWTFU",
+          "golden": [
+            "TLLCI",
+            "LKQHK",
+            "ZEYLR",
+            "JLCLK",
+            "CWTFU"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 53001, they are: TTLYO,QQWQD,BLHHB,NILBV,BWWPN",
+          "golden": [
+            "TTLYO",
+            "QQWQD",
+            "BLHHB",
+            "NILBV",
+            "BWWPN"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 33897, they are: NPJXK,URBQI,IOKGW,ZPDCR,XIRRD",
+          "golden": [
+            "NPJXK",
+            "URBQI",
+            "IOKGW",
+            "ZPDCR",
+            "XIRRD"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the chain(s) of variable assignment in the text above, 5 variables are assigned the value 33483, they are: FDCVC,UVWAI,TDJEV,UVELK,RGLHT",
+          "golden": [
+            "FDCVC",
+            "UVWAI",
+            "TDJEV",
+            "UVELK",
+            "RGLHT"
+          ]
+        }
+      ]
+    },
+    {
+      "task": "fwe",
+      "length": 32768,
+      "hits": 17.0,
+      "total": 20,
+      "accuracy": 0.85,
+      "details": [
+        {
+          "hit": false,
+          "score": 0.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: tywcou,uzvcls,jyfeeh",
+          "golden": [
+            "tgjovi",
+            "ksxqrl",
+            "tvorfz"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: tywcou,uzvcls,jyfeeh",
+          "golden": [
+            "tywcou",
+            "jyfeeh",
+            "uzvcls"
+          ]
+        },
+        {
+          "hit": false,
+          "score": 0.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: tywcou,uzvcls,jyfeeh",
+          "golden": [
+            "tmzbeq",
+            "joeews",
+            "unqtbr"
+          ]
+        },
+        {
+          "hit": false,
+          "score": 0.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: tywcou,uzvcls,jyfeeh",
+          "golden": [
+            "tuhuto",
+            "jvixbl",
+            "uvaezr"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: szskug,irphlx,ukwozw",
+          "golden": [
+            "szskug",
+            "irphlx",
+            "ukwozw"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: swkywm,tpynpq,jqplce",
+          "golden": [
+            "swkywm",
+            "jqplce",
+            "tpynpq"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: tmmakv,ungxwr,jvblrn",
+          "golden": [
+            "tmmakv",
+            "jvblrn",
+            "ungxwr"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: suqsdg,jfmfxz,uchvil",
+          "golden": [
+            "suqsdg",
+            "jfmfxz",
+            "uchvil"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: tuknkf,jtsrkv,upggys",
+          "golden": [
+            "tuknkf",
+            "jtsrkv",
+            "upggys"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: tczzpm,ueooyb,jzbckl",
+          "golden": [
+            "tczzpm",
+            "jzbckl",
+            "ueooyb"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: txottc,jisxhm,uqxfcb",
+          "golden": [
+            "txottc",
+            "jisxhm",
+            "uqxfcb"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: smpufu,touhwc,jpdhfg",
+          "golden": [
+            "smpufu",
+            "jpdhfg",
+            "touhwc"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: tghghc,uijhle,jcpmtn",
+          "golden": [
+            "tghghc",
+            "jcpmtn",
+            "uijhle"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: tutxdm,jkwgze,urhceh",
+          "golden": [
+            "tutxdm",
+            "jkwgze",
+            "urhceh"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: ssgswr,tsrcmn,jmxzjf",
+          "golden": [
+            "ssgswr",
+            "jmxzjf",
+            "tsrcmn"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: ttdskg,jumdvi,vgskcz",
+          "golden": [
+            "ttdskg",
+            "jumdvi",
+            "vgskcz"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: swncbe,trcxnz,jezmmo",
+          "golden": [
+            "swncbe",
+            "jezmmo",
+            "trcxnz"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: sqopzu,isyahx,tvmcof",
+          "golden": [
+            "sqopzu",
+            "isyahx",
+            "tvmcof"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: tfrzyu,ulydqh,jxmxcd",
+          "golden": [
+            "tfrzyu",
+            "jxmxcd",
+            "ulydqh"
+          ]
+        },
+        {
+          "hit": true,
+          "score": 1.0,
+          "pred": "Answer: According to the coded text above, the three most frequently appeared words are: urcxxz,knsfng,vleuou",
+          "golden": [
+            "urcxxz",
+            "knsfng",
+            "vleuou"
+          ]
+        }
+      ]
+    }
+  ],
+  "mean_accuracy": 0.85
+}
