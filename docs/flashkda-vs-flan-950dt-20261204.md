@@ -1,74 +1,84 @@
 # FlashKDA vs flash-linear-attention-npu (FLAN) on Ascend 950DT — head-to-head validation (2026-12-04)
 
-Environment: host-level serving stack, CANN 9.2.1, `fla_npu` 26.9.1 (a5 build,
-`flash-linear-attention-npu-a5`), FlashKDA fork `dahai80/FlashKDA`
-`npu-softplus-gate` @ `2f8254a` (softplus gate_mode `38197cc` + per-token
-log-decay clamp `2f8254a`), Ascend950DT_9582, single card, bf16, H=32,
-K=V=128 (Kimi-Linear-48B geometry). Oracle: `_torch_chunk_kda_v2` fp32 torch
-bypass extracted from `vllm_ascend/models/kimi_k3.py` (same reference used by
-serving). Scripts: `scripts/flashkda_vs_flan_950dt.py`,
-`scripts/flan_161002_bisect.py`, `scripts/fkda_prefill_perf_950dt.py`; node
-log `/root/klogs/fkda_vs_flan.log`.
+Environment: host-level serving stack, CANN 9.2.1, Ascend950DT_9582, single
+card, bf16, H=32, K=V=128 (Kimi-Linear-48B geometry). Two FLAN builds tested:
+26.9.1 a5 (the site-packages default) and 26.10.0 a5 (isolated `--target`
+install). FlashKDA fork `dahai80/FlashKDA` `npu-softplus-gate` @ `2f8254a`
+(softplus gate_mode `38197cc` + per-token log-decay clamp `2f8254a`).
+Oracle: `_torch_chunk_kda_v2` fp32 torch bypass extracted from
+`vllm_ascend/models/kimi_k3.py` (same reference used by serving).
+Scripts: `scripts/flashkda_vs_flan_950dt.py` (FLAN2610=1 selects the
+26.10.0 call semantics), `scripts/flan_161002_bisect.py`,
+`scripts/flan_a2_chunk128_test.py`, `scripts/fkda_prefill_perf_950dt.py`;
+node logs `/root/klogs/fkda_vs_flan.log`, `/root/klogs/fkda_vs_flan_2610_final.log`.
 
 ## 1. Correctness (softplus path, Kimi-real gate semantics)
 
-| case | FlashKDA out | FlashKDA state | FLAN chunk |
+26.9.1 cannot run chunk K=V=128 at all (§2); the table is the 26.10.0 a5
+head-to-head (max_abs vs fp32 oracle; 0 NaN everywhere):
+
+| case | FlashKDA out | FlashKDA state | FLAN 26.10.0 out | FLAN 26.10.0 state |
+|---|---|---|---|---|
+| real layer-1 dump T=17 | 4.88e-04 | 4.75e-03 | 6.57e-02 | 1.69e-03 |
+| synth T=192 | 4.88e-04 | 3.41e-03 | 4.88e-04 | 3.41e-03 |
+| synth T=192 varlen 4 seqs + random init | 4.88e-04 | 4.61e-03 | 4.88e-04 | 4.61e-03 |
+| extreme gates (dt_bias x50) T=64 | 4.88e-04 | 6.71e-03 | 1.88e-02 | 6.71e-03 |
+| chunk-chained T=1149 | 4.88e-04 | 4.39e-03 | 4.88e-04 | 4.39e-03 |
+
+Decode T=1 with carried state: FlashKDA out 2.44e-04 / state 4.15e-03;
+FLAN `recurrent_kda` out 2.44e-04 / state 2.65e-03 — exact parity both.
+
+Reading: on benign synthetic gates FLAN 26.10.0 chunk is at exact FlashKDA
+parity (4.88e-04, the bf16 quantization floor) and its final state matches
+the oracle to 1.7-6.7e-03 everywhere. The residual FLAN deviations are
+concentrated entirely in gate-magnitude-heavy inputs — the real layer-1
+dump (6.6e-02) and the dt_bias-x50 extreme case (1.9e-02) — consistent with
+the container-measured 7.4e-2 chunk deviation from the #1419 campaign
+(Finding 1, still open upstream). FlashKDA's per-token clamp keeps it flat
+at 4.88e-04 on every case including the extreme ones.
+
+## 2. FLAN chunk_kda at K=V=128 on host CANN 9.2.1: 26.9.1 broken, 26.10.0 fixed
+
+26.9.1 (both a5 and the v0.30.0-pinned a2 build) fails
+`aclnnChunkKdaFwdGetWorkspaceSize` for every K=V=128 configuration —
+error 161002 on a5, 561103 on a2; a 10-configuration raw-op bisect
+(`scripts/flan_161002_bisect.py`) covered minimal defaults, gate-in-kernel,
+safe_gate, varlen forms, both init layouts, l2/beta-in-kernel. K=V=64 runs,
+symbols exist in `libopapi.so` — the 128-dim config is unsupported in those
+builds. **26.10.0 a5 runs chunk K=V=128 on the same host stack** (retest
+table posted to upstream #1510). 950DT containers still cannot open the NPU,
+so the wheel swap (isolated `--target` install) is the only route on this node.
+
+26.10.0 API changes that cost debug rounds (caller-side, relative to 26.9.1):
+
+- The chunk wrapper returns 12 values; the fp32 final state is index 1
+  (shape `[n_seq, H, K, V]`), and it is **K-first now** — the 26.9.1
+  `state_v_first=True` convention is gone despite the kwarg still existing.
+  Initial state is likewise consumed K-first.
+- `recurrent_kda` requires `cu_seqlens` and `ssm_state_indices` as device
+  Tensors (26.9.1 accepted host-side lists; lists now fail with
+  `Unable to cast [0, 1] to Tensor`).
+- The chunk path still needs caller-side fp32 sigmoided beta
+  (`kimi_k3.py:1004` asymmetry), and q/k l2-normalization is the caller's
+  job in both wrappers.
+
+## 3. Performance (interleaved A/B, warmup + min-of-two-runs, sync-bounded)
+
+Prefill, single varlen sequence, ms/call and tok/s:
+
+| T | FlashKDA | FLAN 26.10.0 | FLAN/FKDA ratio |
 |---|---|---|---|
-| real layer-1 dump T=17 | 4.88e-04 | 4.75e-03 | cannot run (§2) |
-| synth T=192 | 4.88e-04 | 3.41e-03 | cannot run |
-| synth T=192 varlen 4 seqs + random init | 4.88e-04 | 4.61e-03 | cannot run |
-| extreme gates (dt_bias x50) T=64 | 4.88e-04 | 6.71e-03, 0 NaN | cannot run |
-| extreme gates, FLAN safe_gate semantics | 4.88e-04 | 6.71e-03, 0 NaN | cannot run |
-| chunk-chained T=1149 | 4.88e-04 | 4.39e-03, no drift | cannot run |
+| 512 | 0.973 ms / 0.53M | 1.056 ms / 0.48M | 1.09x FKDA |
+| 2048 | 1.353 ms / 1.51M | 2.744 ms / 0.75M | 2.03x FKDA |
+| 8192 | 3.265 ms / 2.51M | 1.725 ms / 4.75M | 0.53x — FLAN 1.9x faster |
+| 16384 | 5.808 ms / 2.82M | 3.061 ms / 5.35M | 0.53x — FLAN 1.9x faster |
+| 32768 | 10.857 ms / 3.02M | 5.822 ms / 5.63M | 0.54x — FLAN 1.9x faster |
 
-FlashKDA is error-flat at ~5e-04 across every case including extreme gates —
-the per-token clamp keeps worst-case inputs finite without touching normal
-ones (§8.4 of the probe report). FLAN chunk could not be exercised on this
-stack at all; the container measurements from the #1419 campaign
-(flashserve/flash-linear-attention-npu) showed a 7.4e-2 output deviation for
-`chunk_kda` against the same fp32 oracle (Finding 1, still open upstream).
-
-## 2. FLAN chunk_kda on host CANN 9.2.1: unsupported at K=V=128
-
-Every call to `fla_npu.ops.ascendc.chunk_kda_fwd` with K=V=128 fails at
-`aclnnChunkKdaFwdGetWorkspaceSize` with error 161002, regardless of
-configuration. A 10-configuration bisect (raw `torch.ops.fla_npu_stable.
-npu_chunk_kda_fwd` with wrapper-equivalent conversions) covering: minimal
-defaults, gate-in-kernel on/off, safe_gate, varlen cu_seqlens forms, initial
-state in both layouts, output-final-state, l2norm-in-kernel,
-beta-sigmoid-in-kernel — all fail 161002. The same call with **K=V=64
-succeeds**, and `aclnnChunkKdaFwd*` symbols are present in
-`cann-9.2.1/lib64/libopapi.so`. Conclusion: the op exists on this CANN but
-its 128-dim configuration is not supported/implemented for this SoC —
-precisely the configuration Kimi-Linear (K=V=128) needs.
-
-The container escape hatch does not exist on this node: 950DT containers
-cannot open the NPU (kernel policy, see probe report §P3). So on this
-deployment FLAN chunk prefill is not runnable, and the last measured FLAN
-chunk accuracy remains the container 7.4e-2 deviation.
-
-`recurrent_kda` (decode path) does work on the host stack: T=1/8/17 all
-launch and return finite states. Note the node carries FLAN 26.9.1, which
-still contains the #1419 recurrent T>1 accuracy defect (8-tokens-per-segment
-cap, fixed upstream in FLAN v26.11.0 — not yet in this env).
-
-## 3. Performance
-
-FlashKDA kernel-level prefill latency (single varlen sequence, warmup 3,
-timed 10/5, sync-bounded):
-
-| T | latency | tok/s |
-|---|---|---|
-| 512 | 0.641 ms | 0.80M |
-| 2048 | 1.038 ms | 1.97M |
-| 8192 | 3.079 ms | 2.66M |
-| 16384 | 5.726 ms | 2.86M |
-| 32768 | 14.489 ms | 2.26M |
-
-FLAN chunk K=V=128: no measurement possible (§2). Decode T=1 with carried
-state: FlashKDA 1.44 ms vs FLAN `recurrent_kda` 1.49 ms — parity; both are
-launch-bound at this size, and FLAN recurrent remains the serving decode
-path (only FlashKDA's prefill is wired as the serving default).
+Crossover sits between T=2048 and T=8192. FlashKDA wins short contexts
+(2x at T=2048); FLAN wins long prefill with a consistent 1.9x at T>=8192
+and the higher absolute ceiling (5.6M tok/s). Decode T=1: FlashKDA chunk
+path 0.96 ms vs FLAN `recurrent_kda` 0.30 ms — the recurrent kernel is
+3x cheaper for single-token decode than either chunk kernel.
 
 ## 4. En-route findings about FLAN 26.9.1
 
@@ -85,15 +95,22 @@ path (only FlashKDA's prefill is wired as the serving default).
 
 ## 5. Verdict
 
-For Kimi-Linear-48B (K=V=128) prefill on 950DT host-level serving,
-FlashKDA is strictly stronger: it is the only one of the two that runs,
-with ~5e-04 accuracy against the fp32 oracle (vs FLAN's 7.4e-2 container
-deviation), 2-2.9M tok/s kernel throughput, and it is already the serving
-default (`KIMI_KDA_FLASH=1`, RULER-identical to the torch baseline, 4h soak
-clean). FLAN keeps two niches: `recurrent_kda` for decode (works on host
-stack, parity latency), and the chunk path once (a) its K=V=128 config
-lands on host CANN 9.2.1 or a container route opens, and (b) #1419 Finding 1
-is fixed — at which point this comparison should be rerun. Filed upstream
-2026-12-04: flashserve/flash-linear-attention-npu#1510 (the 161002 gap at
-K=V=128, with the 10-config bisect and a question on 26.10/v26.11.0
-support) and #1512 (the wrapper Tensor-truthiness bug).
+With 26.10.0 the picture changes from "FlashKDA is the only one that runs"
+to a split decision:
+
+- **Accuracy under real Kimi gates**: FlashKDA. Error-flat 4.88e-04
+  everywhere including the real layer dump and extreme gates; FLAN 26.10.0
+  deviates 1.9e-02 - 6.6e-02 exactly where gate magnitudes are extreme
+  (upstream #1419 Finding 1). For serving real workloads this is the
+  deciding column, and FlashKDA is already the serving default
+  (`KIMI_KDA_FLASH=1`, RULER-identical to the torch baseline, 4h soak clean).
+- **Long-prefill throughput**: FLAN 26.10.0. Consistent 1.9x at T>=8192
+  (5.6M vs 3.0M tok/s at 32k). If #1419 Finding 1 lands, FLAN chunk becomes
+  the natural long-context prefill backend with FlashKDA covering short
+  contexts — the crossover (T~2k-8k) maps cleanly onto a dispatcher.
+- **Decode**: FLAN `recurrent_kda` — 0.30 ms vs 0.96 ms, exact accuracy
+  parity, and it is already the serving decode path.
+
+Filed upstream 2026-12-04: flashserve/flash-linear-attention-npu#1510
+(161002/561103 gap at K=V=128 in 26.9.1, fixed-by-26.10.0 retest table) and
+#1512 (the wrapper Tensor-truthiness bug).

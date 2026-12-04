@@ -1,6 +1,7 @@
 import ast
 import logging
 import math
+import os
 import time
 
 import torch
@@ -8,6 +9,8 @@ import torch.nn.functional as F
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
 log = logging.getLogger("vs")
+
+FLAN2610 = os.environ.get("FLAN2610", "") == "1"
 
 D = 128
 SCALE = D ** -0.5
@@ -42,7 +45,8 @@ def chunk_indices_from_cu(cu, chunk=KDA_CHUNK):
     idx = []
     for s in range(cu.numel() - 1):
         n_seq_chunks = math.ceil((cu[s + 1] - cu[s]).item() / chunk)
-        idx.extend([s] * n_seq_chunks)
+        for c in range(n_seq_chunks):
+            idx.extend([s, c])
     return torch.tensor(idx, dtype=torch.int64).npu()
 
 
@@ -64,18 +68,29 @@ def run_flan(q, k, v, g, beta_logits, a_log, dt_bias, init, cu,
              safe_gate=False, lower_bound=-5.0):
     beta = torch.sigmoid(beta_logits.float()).contiguous()
     ci = chunk_indices_from_cu(cu).tolist()
-    init_vfirst = init.transpose(-1, -2).contiguous() if init is not None else None
-    o, s, *_ = flan_chunk(
+    # FLAN 26.9.1: initial_state V-first, final_state returned V-first.
+    # FLAN 26.10.0: both K-first (state_v_first semantics changed).
+    if FLAN2610:
+        init_in = init.contiguous() if init is not None else None
+    else:
+        init_in = init.transpose(-1, -2).contiguous() if init is not None else None
+    extra = {} if FLAN2610 else {"safe_gate": safe_gate, "lower_bound": lower_bound}
+    res = flan_chunk(
         l2norm_fwd(q.contiguous()), l2norm_fwd(k.contiguous()),
         v.contiguous(), g.contiguous(), beta, SCALE, KDA_CHUNK,
-        layout="BSND", initial_state=init_vfirst, output_final_state=True,
+        layout="BSND", initial_state=init_in, output_final_state=True,
         cu_seqlens=cu.tolist(), chunk_indices=ci,
-        safe_gate=safe_gate, lower_bound=lower_bound,
         use_gate_in_kernel=True, A_log=a_log.reshape(-1).contiguous(),
-        dt_bias=dt_bias.contiguous(), disable_recompute=False,
-        return_intermediate_states=False, state_v_first=True)
+        dt_bias=dt_bias.reshape(-1).contiguous(), state_v_first=True,
+        **extra)
     torch.npu.synchronize()
-    return o, s
+    if FLAN2610:
+        n_seq = cu.numel() - 1
+        s = next(r for r in res
+                 if torch.is_tensor(r) and tuple(r.shape) == (n_seq, H, D, D))
+    else:
+        s = res[1].transpose(-1, -2)
+    return res[0], s
 
 
 def stat(name, a, b_ref):
@@ -102,7 +117,7 @@ def compare_case(name, q, k, v, g, beta_logits, a_log, dt_bias, init, cu,
         o_n, s_n = run_flan(q, k, v, g, beta_logits, a_log, dtb, init, cu,
                             safe_gate=flan_safe)
         stat("flan out", o_n, o_ref)
-        stat("flan state", s_n.transpose(-1, -2), s_ref)
+        stat("flan state", s_n, s_ref)
     except Exception as e:
         log.info("  flan FAILED: %s", str(e).splitlines()[-1][:120])
 
@@ -185,7 +200,7 @@ def main():
     stat("chain flashkda state", s_fc, s_ref_c)
     o_nc, s_nc = run_flan(qc, kc, vc, gc, blc, a_log, dt_bias, init0, cuc)
     stat("chain flan out", o_nc, o_ref_c)
-    stat("chain flan state", s_nc.transpose(-1, -2), s_ref_c)
+    stat("chain flan state", s_nc, s_ref_c)
 
     log.info("==== PERF: prefill chunk path (ms/call, bf16, H=32 D=128) ====")
     for t in [512, 2048, 8192, 16384, 32768]:
@@ -207,7 +222,6 @@ def main():
     log.info("==== PERF: decode T=1 with carried state ====")
     s_cache_fl = torch.randn(1, H, D, D, generator=gen).float().npu() * 0.1
     s_cache_fk = s_cache_fl.clone()
-    idx = torch.tensor([0], dtype=torch.int64).npu()
     qd = torch.randn(1, 1, H, D, generator=gen).bfloat16().npu()
     kd = torch.randn(1, 1, H, D, generator=gen).bfloat16().npu()
     vd = torch.randn(1, 1, H, D, generator=gen).bfloat16().npu()
@@ -219,17 +233,23 @@ def main():
                                 torch.sigmoid(bld.float()).bfloat16(),
                                 s_cache_fl.contiguous(),
                                 cud, a_log.view(1, 1, H, 1), dt_bias, None)
-    stat("decode flashkda state", s_cache_fk, s_ref_d.transpose(-1, -2))
-    od_f, _ = run_fkda(qd, kd, vd, gd, bld, a_log, dt_bias,
-                       s_cache_fk.clone(), cud)
+    od_f, sd_f = run_fkda(qd, kd, vd, gd, bld, a_log, dt_bias,
+                          s_cache_fk.clone(), cud)
+    stat("decode flashkda state", sd_f, s_ref_d)
     stat("decode flashkda out", od_f, o_ref_d)
 
     def rec_call():
-        st = s_cache_fl.clone().transpose(-1, -2).contiguous()
-        return flan_rec(l2norm_fwd(qd.contiguous()), kd.contiguous(),
-                        vd.contiguous(), gd.contiguous(),
-                        torch.sigmoid(bld.float()).contiguous(),
-                        st, cu_seqlens=cud.tolist(), ssm_state_indices=[0],
+        st = s_cache_fl.clone()
+        if not FLAN2610:
+            st = st.transpose(-1, -2)
+        st = st.contiguous()
+        out = flan_rec(l2norm_fwd(qd.contiguous()), l2norm_fwd(kd.contiguous()),
+                       vd.contiguous(), gd.contiguous(),
+                       torch.sigmoid(bld.float()).contiguous(),
+                       st,
+                       cu_seqlens=(cud if FLAN2610 else cud.tolist()),
+                       ssm_state_indices=(torch.tensor([0], dtype=torch.int64).npu()
+                                          if FLAN2610 else [0]),
                         A_log=a_log.reshape(-1).contiguous(),
                         dt_bias=dt_bias.contiguous(), layout="BSND",
                         scale=SCALE, output_final_state=False,
@@ -239,10 +259,12 @@ def main():
                         use_beta_sigmoid_in_kernel=False,
                         allow_neg_eigval=False, safe_gate=False,
                         lower_bound=-5.0)
+        return out, st
 
     try:
-        rec_out = rec_call()
+        rec_out, rec_st = rec_call()
         stat("decode flan out", rec_out[0], o_ref_d)
+        stat("decode flan state", rec_st, s_ref_d)
         t_rec = timed(rec_call, reps=20)
     except Exception as e:
         log.info("  decode flan FAILED: %s", str(e).splitlines()[-1][:160])
