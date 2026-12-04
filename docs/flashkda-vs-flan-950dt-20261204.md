@@ -93,5 +93,7 @@ default (`KIMI_KDA_FLASH=1`, RULER-identical to the torch baseline, 4h soak
 clean). FLAN keeps two niches: `recurrent_kda` for decode (works on host
 stack, parity latency), and the chunk path once (a) its K=V=128 config
 lands on host CANN 9.2.1 or a container route opens, and (b) #1419 Finding 1
-is fixed — at which point this comparison should be rerun. The 161002 gap is
-worth an upstream issue to flashserve/flash-linear-attention-npu.
+is fixed — at which point this comparison should be rerun. Filed upstream
+2026-12-04: flashserve/flash-linear-attention-npu#1510 (the 161002 gap at
+K=V=128, with the 10-config bisect and a question on 26.10/v26.11.0
+support) and #1512 (the wrapper Tensor-truthiness bug).
