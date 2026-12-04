@@ -381,6 +381,145 @@ is compatible with the V2 recompute mode (checkpointed set is only
 `q,k,v,beta,do` + `Aqk/Akk`), so the repo's long-sequence hybrid-training
 approach carries over without new kernel work.
 
+## 8. Serving wiring follow-up (2026-12-03): softplus gate mode + real-weight NaN
+
+Follow-up after §3: the fork (`UsernameFull/FlashKDA @ 28c7536`, npu branch) was
+extended and wired into the Kimi-Linear-48B-A3B FP8 prefill chunk path on the
+950DT serving node, behind `KIMI_KDA_FLASH=1`.
+
+### 8.1 What was built
+
+- **Softplus gate mode** (fork commit `38197cc`, branch `npu-softplus-gate`,
+  local only): Kimi-Linear configs carry no `gate_lower_bound`, so the gate is
+  `g = -exp(A_log) * softplus(g + dt_bias)` while both pre_gram kernels only had
+  the sigmoid lower-bound branch. Added a `gate_mode` argument (0 = sigmoid,
+  1 = softplus) plumbed through `kda_fwd.py`, `graphs.py` capture/replay,
+  `ascendc.py` argument packing (pre_gram entry now 33 args, `MAX_ARGS` 32→40)
+  and both kernels (`csrc/ascendc/fwd_kernel1_pre_gram.cpp`,
+  `csrc/ascendc950/fwd_kernel1_pre_gram_cv.cpp`), with the overflow-free
+  softplus form `max(x,0) + ln(1+exp(-|x|))`.
+- **Parity vs the serving oracle** `_torch_chunk_kda_v2` (fp32 torch bypass):
+  sigmoid mode 4 cases and softplus mode 2 cases all `out abs <= 4.9e-04`
+  (1 bf16 ulp), direct state match, chained-state probe over 3 x T=1149 steps
+  without drift. Orientation `[N,H,K,V]` confirmed probe-identical to the
+  bypass external layout.
+- **vLLM serving adapter** in the patched `kimi_k3.py`: normalizes q/k fp32 to
+  bf16, passes raw beta logits (kernel sigmoids in fp32), `cu_seqlens` as int64
+  device tensor, dispatch behind `KIMI_KDA_FLASH=1`, optional inline oracle
+  verify via `KIMI_KDA_FLASH_VERIFY=1`. Kernel dispatch confirmed live (380+
+  dispatch lines), TTFT 4.2 s vs 27.9 s bypass on one T=1149 prefill chunk —
+  speed real but **output wrong** (see 8.2).
+
+### 8.2 Root cause: gram factorization cannot represent Kimi's gate regime
+
+Flash arm produced garbage tokens on every prompt. Instrumented verify shows
+layer-1 KDA inputs are clean but the flash kernel itself emits NaN on the first
+call. Reproduced offline from a captured layer-1 tensor dump (T=17, real
+weights, `q=0.84 k=1.70 g=15.3 bl=12.0 A_log in [-1.49, 5.30]`):
+softplus mode NaN on 62% of output elements; sigmoid mode (bounded by
+`lower_bound=-5`) clean on the same inputs.
+
+Mechanism: the AscendC port computes intra-chunk decay as factored gram
+products `a_i * b_j = 2^(z_i - z_j)` against a single per-tile band-mid
+reference. Two finite fp32 factors bound each exponent at +-126, so any pair
+delta beyond ~252 log2 is unrepresentable; worse, causally-masked pair
+products carry *positive* exponents up to the chunk-wide cumulative spread and
+overflow to inf, and the mask is applied by multiplication, so `inf * 0 = NaN`.
+The torch reference survives because `masked_fill` replaces after `exp`.
+Kimi-48B real gates reach `-exp(5.3) * softplus(~19)` ~ -3.9e3 per token
+(median head ~20 log2/token, worst head 387 log2/token), so the 32-row half
+chunk accumulates spreads of 10^2-10^3 log2 — far outside the representable
+window. The upstream CUDA kernel survives Kimi because it never factors decay
+into shared-reference gram products; this is a port-algorithm limitation, not a
+sign bug.
+
+Mitigations measured and rejected:
+
+- Clamping the band-relative exponent to +-60 removes NaN but introduces a
+  "barrier" error: pairs straddling the clamp lose their delta and gain O(1)
+  spurious attention weight (measured `out abs = 7.7e-02` on the real dump,
+  ~50% of output scale, concentrated in extreme heads), and it even regressed
+  a previously-exact synthetic case (`4.9e-04` to `6.3e-02`). Reverted.
+- Per-head hybrid dispatch (flash for heads within the fp32 window, torch
+  oracle for the rest) is correctness-safe but only ~3-11 of 32 layer-1 heads
+  qualify, projecting ~1.1-1.4x TTFT vs 6.6x claimed — not worth the adapter
+  complexity until the kernel itself is fixed.
+
+### 8.3 Verdict update and what a real fix needs
+
+The §7 verdict stands with a sharpened reason: PR #37's AscendC kernel is not
+numerically equivalent to the reference for Kimi-Linear's gate distribution.
+Any fix must restore pair-local delta semantics; candidates, in increasing
+scope:
+
+1. Compute the same-band (8x8) decay tile per-element from deltas with
+   `masked_fill` semantics (vector unit, small tile), keep gram matmuls only
+   for cross-band pairs, and skip upper-triangle band pairs so masked
+   cross-band products are never formed.
+2. Rebase the reference per row instead of per band (flash-attention style
+   row-local rescaling) inside the solve pipeline.
+3. Fall back to the torch chunk path for heads whose per-token
+   `|exp(A_log)*softplus|` exceeds a derived bound (adapter-level guard,
+   shippable today as a safety gate even without 1/2).
+
+Until one lands, the serving dispatch keeps `KIMI_KDA_TORCH_PREFILL_CHUNK=1`
+and the flash path stays experimental-only (`KIMI_KDA_FLASH=1` off). The
+softplus gate-mode fork commit remains valid and parity-proven for moderate
+gates; it is a prerequisite for any of the fixes above.
+
+Artifacts: layer-1 dump + offline repro (`kda_layer1_dump.pt`,
+`flashkda_dump_repro.py`), head-magnitude diagnostics (`diag_heads2.py`),
+parity probes (`flashkda_parity_probe2.py`, `flashkda_chain_probe.py`), all
+under the serving node `/root/setup/` and mirrored in this repo's
+`vllm-ascend-pr/scripts-20261127/` working set.
+
+### 8.4 Fix shipped: per-token log-decay clamp (2026-12-04)
+
+The per-token clamp (option closer to 3 in spirit, but inside the kernel)
+landed as fork commit `2f8254a` on `npu-softplus-gate` (stacked on `38197cc`,
+pushed to `dahai80/FlashKDA`, surfaced in PR #1): after the aexp scaling in
+the softplus branch of both pre_gram kernels, `Max(gfs, -5.0f)` bounds each
+per-token log-decay at 5 ln. Rationale: pairs with no clamped token stay
+exact; any pair touching a clamped token gets weight <= e^-5 = 6.7e-3
+(below bf16 output resolution); clamped chains decay geometrically, so the
+error does not accumulate. With band-relative factoring the worst factor
+exponent is 16 rows x 5 ln x log2(e) ~= 115 log2, inside bf16 range.
+
+Two implementation notes worth keeping: the clamp must be `Max` (bound the
+magnitude), not `Min` — `Min(gfs, -G)` flattens naturally-small gates to
+-G and destroys the decay profile (this direction bug cost a debugging
+cycle); and the sigmoid branch needs no clamp since `lower_bound` already
+bounds it.
+
+Measured on 950DT against the fp32 oracle: real layer-1 dump (T=17) 0 NaN,
+out abs 4.9e-04 / state 4.8e-03 (matches the torch clamp simulation);
+synthetic T=64 0 NaN (band-relative factors finite at 5 ln); parity probe
+T=192 and varlen4 4.9e-04 out in both gate modes; chunk-chained T=1149 x 3
+steps out ~1e-03 / state ~9e-03 with no drift. Serving e2e on card 7:
+correct generated text (previously `!!!!`) and TTFT 5.7s -> 0.85s (6.6x) vs
+the torch chunk bypass on an 8K prompt. Upstream informed via
+MoonshotAI/FlashKDA#41 comment; PR #1 comment carries the validation table.
+
+Remaining before retiring `KIMI_KDA_TORCH_PREFILL_CHUNK`: longer-context
+quality gate (RULER spot on the flash arm) and a soak window; the e^-5
+clamp is an approximation a pair-local kernel rewrite (§8.3 option 1)
+would remove.
+
+Quality gates (2026-12-04, flash arm on node-120 card 7, spec off,
+official harness seed 42, 20 samples/task, results under
+`scripts/official_ruler/results/official-ruler-flashkda{,-32k}/`):
+
+| task | 8K flash | 8K bypass | 32K flash | 32K bypass |
+|---|---|---|---|---|
+| niah | 0.80 | 0.80 | 0.85 | 0.85 |
+| vt | 0.85 | 0.85 | 0.85 | 0.85 |
+| fwe | 0.783 | 0.783 | 0.85 | 0.85 |
+
+Identical to the torch-bypass baseline at every cell — the e^-5 clamp
+approximation has no measurable long-context quality impact. Soak
+(mixed 200-16K-word load against the same arm) ran clean alongside;
+outcome recorded in the follow-up results commit.
+
 ## Appendix: sources read
 
 - MoonshotAI/FlashKDA `master@b8a96a6` (full tree), PR #37 diff (44 files, head
@@ -397,15 +536,3 @@ approach carries over without new kernel work.
   `vllm_ascend/ops/kimi_kda.py`, `vllm_ascend/ops/triton/kda/`, PR #20873.
 - sglang: `kda_flashkda.py`, `kda_backend.py`,
   `test_kda_prefill_flashkda.py`, kernel-dispatcher family.
-
-## 3. Reproduction status
-
-## 4. Training-side gap: KDA backward on Ascend
-
-## 5. Ecosystem fit: where a 950 kernel lands with least friction
-
-## 6. Risks
-
-## 7. Recommendation
-
-## Appendix: sources read
