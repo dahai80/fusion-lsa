@@ -477,7 +477,8 @@ under the serving node `/root/setup/` and mirrored in this repo's
 
 The per-token clamp (option closer to 3 in spirit, but inside the kernel)
 landed as fork commit `2f8254a` on `npu-softplus-gate` (stacked on `38197cc`,
-pushed to `dahai80/FlashKDA`, surfaced in PR #1): after the aexp scaling in
+pushed to `dahai80/FlashKDA`, surfaced in UsernameFull/FlashKDA PR #1,
+whose head is the dahai80 fork): after the aexp scaling in
 the softplus branch of both pre_gram kernels, `Max(gfs, -5.0f)` bounds each
 per-token log-decay at 5 ln. Rationale: pairs with no clamped token stay
 exact; any pair touching a clamped token gets weight <= e^-5 = 6.7e-3
@@ -498,7 +499,8 @@ T=192 and varlen4 4.9e-04 out in both gate modes; chunk-chained T=1149 x 3
 steps out ~1e-03 / state ~9e-03 with no drift. Serving e2e on card 7:
 correct generated text (previously `!!!!`) and TTFT 5.7s -> 0.85s (6.6x) vs
 the torch chunk bypass on an 8K prompt. Upstream informed via
-MoonshotAI/FlashKDA#41 comment; PR #1 comment carries the validation table.
+MoonshotAI/FlashKDA#41 comment; the UsernameFull/FlashKDA PR #1 comment
+carries the validation table.
 
 Remaining before retiring `KIMI_KDA_TORCH_PREFILL_CHUNK`: longer-context
 quality gate (RULER spot on the flash arm) and a soak window; the e^-5
@@ -506,8 +508,13 @@ clamp is an approximation a pair-local kernel rewrite (§8.3 option 1)
 would remove.
 
 Quality gates (2026-12-04, flash arm on node-120 card 7, spec off,
-official harness seed 42, 20 samples/task, results under
-`scripts/official_ruler/results/official-ruler-flashkda{,-32k}/`):
+official harness seed 42 (NVIDIA/RULER @ `db43f92`), 20 samples/task,
+results under
+`scripts/official_ruler/results/official-ruler-flashkda{,-32k}/`). Both
+arms serve from the same source tree containing the fork chain
+(`38197cc` softplus gate_mode + `2f8254a` clamp); the only difference is
+`KIMI_KDA_FLASH=1` on the flash arm vs the torch chunk bypass on the
+baseline arm, so the table isolates the kernel path, not the fix chain:
 
 | task | 8K flash | 8K bypass | 32K flash | 32K bypass |
 |---|---|---|---|---|
