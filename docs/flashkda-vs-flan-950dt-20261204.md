@@ -208,3 +208,46 @@ from the vllm-ascend KDA path (it constructs `cu_seqlens` on host).
   single-sequence prefill, FLAN chunk for long or batched prefill (after
   #1419 Finding 1), FLAN recurrent for decode.
 
+
+### 6.6 Stage-boundary fusion attempt (2026-12-05, continued)
+
+Goal: fuse pre_gram and solve to cut the 7.6 ms kernel time.
+
+**Literal single-kernel fusion rejected with numbers.** The wide solve's
+efficiency comes from cross-chunk batching: each AIV block covers
+KDA_SOLVE_WIDE_NCHUNK chunks, amortizing the M=64 forward substitution
+(~2048 vector instructions per chunk) across the repeat axis. pre_gram's
+AIV decomposition gives each block only 2 chunks, so a merged kernel
+would run the substitution unbatched: ~33M extra vector instructions at
+T=32k, a projected +2 to +4 ms — a regression, not a win. The solve
+batching and the pre_gram decomposition are structurally incompatible
+inside one launch.
+
+**Knob re-check before code changes** (T=32768, wall): KDA_SOLVE_WIDE_SUBB=2
+7.57, SUBB=4 7.95, KDA_950_SOLVE_OFFSETS=1 7.59, combo 7.59 vs base ~7.5-7.8.
+All noise. Defaults remain optimal.
+
+**Shipped instead: skip the redundant in-kernel l2norm** (`KDA_QK_PRENORM=1`,
+fork commit pending). pre_gram's AIV side re-normalizes q and k per 16-row
+pass even though the public contract (serving wire `patch_kimi_flash_wire.py`
+and the comparison harness) already passes pre-normalized bf16 q/k — an
+idempotent recast chain with two 64-lane reductions per pass. The flag
+compiles the norm block out (default off — kernel identical when unset).
+
+Verification (fork @ 2aa74cf, card 6, isolated subprocess per arm):
+
+- **Correctness unchanged.** Full parity suite with `KDA_QK_PRENORM=1`
+  matches the baseline at the bf16 floor on every case: real layer dump
+  4.88e-04, synth/varlen 4.88e-04, extreme gates 4.88e-04, chunk chain
+  4.88e-04, decode 2.44e-04, 0 NaN anywhere.
+- **Kernel-only wall** (A/B, fresh process per arm):
+
+| T | flag off | flag on | delta |
+|---|---|---|---|
+| 512 | 0.400 ms | 0.400 ms | — |
+| 2048 | 0.776 | 0.820 | noise |
+| 8192 | 2.108 | 1.982 | -6.0% |
+| 32768 | 7.933 | 7.222 | -9.0% (4.13M -> 4.54M tok/s) |
+
+The 0.71 ms win at 32k is ~28% of pre_gram's 2.52 ms stage time. Gap to
+FLAN at 32k narrows from 1.9x to ~1.7x.
