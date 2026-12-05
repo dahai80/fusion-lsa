@@ -114,3 +114,97 @@ to a split decision:
 Filed upstream 2026-12-04: flashserve/flash-linear-attention-npu#1510
 (161002/561103 gap at K=V=128 in 26.9.1, fixed-by-26.10.0 retest table) and
 #1512 (the wrapper Tensor-truthiness bug).
+
+## 6. Optimization campaign (2026-12-05): why FlashKDA trails at large T, and what was done about it
+
+Root-cause pass on the 1.9x long-T deficit, on node 120 card 6
+(fork `npu-softplus-gate` @ 2f8254a + `cc50977`).
+
+### 6.1 Stage profile
+
+`KDA_PROFILE=1` splits kernel time (single varlen sequence, H=32, chunk 64):
+
+| T | pre_gram | solve | k2 | kernel total | FLAN total |
+|---|---|---|---|---|---|
+| 512 | 0.095 | 0.108 | 0.074 | 0.276 | ~0.5 |
+| 2048 | 0.219 | 0.315 | 0.224 | 0.757 | ~2.7 |
+| 8192 | 0.667 | 0.788 | 0.801 | 2.256 | ~1.7 |
+| 32768 | 2.522 | 1.987 | 3.093 | 7.602 | ~5.8 |
+
+Findings:
+
+- **No dominant stage.** k2 (the serial per-head chunk scan in
+  `kda_k2_persistent_loop`) is only 40% at 32k; pre_gram + solve alone
+  (4.5 ms) already exceed FLAN's whole pipeline. Restructuring k2 alone
+  cannot close the gap.
+- **k2 is latency-bound, not work-bound.** Per-chunk step time is flat
+  ~6.0 us at T=8192 and T=32768 (0.801/128 vs 3.093/512). Moving the
+  S-independent matmuls (D2 = qg·S, D3 = aqk·vnew) out of the serial loop
+  into a parallel output pass shifts work without shortening the critical
+  path (D1 = W·S̃, D4 = vnewᵀ·k and the state update remain serial), so
+  the projected net win is ~zero. Not attempted.
+- Closing the remaining gap requires fusing the three stages' GM round
+  trips the way FLAN's single fused kernel does — a rewrite, not a tune.
+
+### 6.2 Environment-knob sweep: dead end
+
+12-config sweep at T=32768 (fresh process per config to isolate RTC
+variants): base 7.78 ms; best `KDA_950_SOLVE_L1=1` 7.46 (-4%); every
+other knob within +/-2%. `KDA_WU_NCHUNK=8` fails L0-capacity static
+asserts, `KDA_SOLVE_WIDE_NCHUNK=1` divides by zero. The shipped defaults
+are already at the tuning optimum for this geometry.
+
+### 6.3 Multi-sequence: FLAN wins there too
+
+Wall-clock A/B including caller-side prep (scripts/fkda_multiseq_bench.py):
+
+| case | FlashKDA | FLAN 26.10 | faster |
+|---|---|---|---|
+| 1x32768 | 8.18 ms (4.0M tok/s) | 5.14 ms (6.4M) | FLAN 1.6x |
+| 2x16384 | 7.25 (4.5M) | 4.40 (7.4M) | FLAN 1.6x |
+| 4x8192 | 7.09 (4.6M) | 4.24 (7.7M) | FLAN 1.7x |
+| 16x2048 | 7.21 (4.6M) | 4.28 (7.7M) | FLAN 1.7x |
+| 4x2048 | 2.74 (3.0M) | 1.14 (7.2M) | FLAN 2.4x |
+| 1x2048 | 1.36 (1.5M) | 2.36 (0.9M) | FlashKDA 1.7x |
+
+FlashKDA's varlen parallelism does not convert into throughput: both
+sides saturate, and FLAN's fused kernel is simply more efficient once
+there is chunk-level work to spread. FlashKDA keeps a clear win only at
+short single sequences.
+
+The 4x2048-vs-1x2048 anomaly (same tokens, 2x slower) exposed the real
+serving-side cost: `_sequence_offsets` does a device-to-host sync on
+`cu_seqlens` every call, serializing queued caller work (l2norm casts)
+with the kernel launch.
+
+### 6.4 Shipped fix: `cu_seqlens_host` (fork @ cc50977)
+
+`fwd()` now accepts `cu_seqlens_host: Sequence[int]` — host-known
+offsets skip the D2H sync entirely (validated on host: start 0, end T,
+nondecreasing, length match). Auto-graph is bypassed when it is set
+(graph cache keys on device tensors only). A/B on card 6, bit-identical
+outputs everywhere:
+
+| case | sync path | host path | delta |
+|---|---|---|---|
+| 1x2048 | 0.826 | 0.645 | -22% |
+| 4x2048 | 2.038 | 1.753 | -14% |
+| 4x8192 | 7.091 | 6.763 | -5% |
+| 1x32768 | 7.759 | 7.464 | -4% |
+
+The bench loop underestimates the serving win: there the stream is busy,
+so the sync waits on real queued work. A follow-up can pass host offsets
+from the vllm-ascend KDA path (it constructs `cu_seqlens` on host).
+
+### 6.5 Updated verdict
+
+- FlashKDA remains the accuracy-safe serving default and the short-context
+  champion (1.7x at T=2048 single-seq, plus the D2H fix).
+- Beating FLAN at long/multi-sequence throughput needs stage fusion
+  (pre_gram+solve in one launch, k2-style serial scan kept minimal) —
+  parked unless long-T becomes a serving bottleneck.
+- Until then the dispatcher split stands, with the crossover now measured
+  to extend into the multi-sequence regime: FlashKDA for short
+  single-sequence prefill, FLAN chunk for long or batched prefill (after
+  #1419 Finding 1), FLAN recurrent for decode.
+
