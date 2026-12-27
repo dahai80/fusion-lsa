@@ -22,6 +22,9 @@ build/
 .remember/
 .codegraph/
 
+# Local debug scratch (probe captures, raw dumps)
+.local-debug/
+
 # Runtime model assets (downloaded from upstream releases)
 models/
 datasets/
