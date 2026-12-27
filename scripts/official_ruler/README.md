@@ -35,9 +35,13 @@ via relative paths, so the cwd is mandatory):
 full `nemo_toolkit` install is not needed.
 
 `call_api.py`'s OpenAI client also requires `--model_name_or_path` to be a
-key of its hardcoded `model2length` table (KeyError otherwise). The default
-`--api-model-name gpt-4-0125-preview` (128000) satisfies it; the tier server
-ignores the `model` field and serves its loaded model.
+key of its hardcoded `model2length` table (KeyError otherwise). For a live
+server, the adapter defaults to the sole alias advertised by `/models`, which
+must also be present in that table. This sends `kimi` to a single-model Kimi
+vLLM server instead of triggering `gpt-4` 404 responses. Use
+`--api-model-name gpt-4-0125-preview` explicitly for the fusion-mlx tier
+server (which ignores the `model` field), or for dry runs. If `/models`
+advertises multiple aliases, selection must be explicit.
 
 ## Config deltas vs our in-repo generators
 

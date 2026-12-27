@@ -64,9 +64,10 @@ TASK_TO_YAML = {
 
 # The pinned pred/call_api.py OpenAI client requires --model_name_or_path to
 # be a key of its hardcoded model2length table (KeyError otherwise); it uses
-# that value only for token accounting and as the `model` field of the chat
-# request. The fusion-mlx tier server serves whatever is loaded and ignores
-# the field, so we default to the 128000-entry key and never truncate.
+# that value for token accounting and as the `model` field of the chat request.
+# Live runs default to the sole alias from /models, which must be in that table
+# (the local direct-vLLM checkout includes `kimi`). Dry runs retain the default
+# 128000-entry key used by the fusion-mlx tier server.
 DEFAULT_API_MODEL = "gpt-4-0125-preview"
 
 COMPAT_DIR = Path(__file__).resolve().parent / "ruler_compat"
@@ -189,6 +190,20 @@ def verify_server(base_url: str) -> dict:
     return payload
 
 
+def resolve_api_model(server_payload: dict, explicit_model: str | None) -> str:
+    if explicit_model is not None:
+        return explicit_model
+    models = [entry.get("id") for entry in server_payload.get("data", [])]
+    models = [model for model in models if model]
+    if len(models) != 1:
+        raise SystemExit(
+            f"tier server exposes multiple models ({models}); pass --api-model-name "
+            "with a model supported by the pinned RULER client"
+        )
+    logger.info("using served model alias %s for OpenAI requests", models[0])
+    return models[0]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ruler-repo", required=True, help="clone of NVIDIA/RULER at the pinned commit")
@@ -198,9 +213,11 @@ def main() -> None:
     parser.add_argument("--tasks", default="niah,vt,fwe")
     parser.add_argument("--num-samples", type=int, default=500,
                         help="samples per task; the official default is 500")
-    parser.add_argument("--api-model-name", default=DEFAULT_API_MODEL,
+    parser.add_argument("--api-model-name", default=None,
                         help="model string sent to the server; must be a key of the "
-                             "pinned call_api.py model2length table (default fits it)")
+                             "pinned call_api.py model2length table. Defaults to the "
+                             "sole alias advertised by /models, or gpt-4-0125-preview "
+                             "in --dry-run mode")
     parser.add_argument("--tokenizer-dir", default=os.environ.get("RULER_TOKENIZER_DIR", "models/qwen38-27b"))
     parser.add_argument("--output-dir", default="results/official-ruler")
     parser.add_argument("--serve-cmd", default=None,
@@ -215,10 +232,13 @@ def main() -> None:
     tasks = args.tasks.split(",")
     verify_pinned_commit(repo, args.allow_any_commit)
     if not args.dry_run:
-        verify_server(args.base_url)
+        server_payload = verify_server(args.base_url)
+        api_model = resolve_api_model(server_payload, args.api_model_name)
+    else:
+        api_model = args.api_model_name or DEFAULT_API_MODEL
     plan = build_commands(repo, args.base_url, args.length, args.seed, tasks,
                           args.tokenizer_dir, num_samples=args.num_samples,
-                          api_model=args.api_model_name)
+                          api_model=api_model)
     if args.dry_run:
         for step in plan:
             logger.info("DRY-RUN %s:\n  cwd %s\n  env %s\n  %s",

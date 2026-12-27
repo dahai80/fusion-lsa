@@ -16,7 +16,7 @@ from map_results import (
     read_prediction_jsonl,
     write_mapped_results,
 )
-from run_official_ruler import build_commands, verify_server
+from run_official_ruler import build_commands, resolve_api_model, verify_server
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +93,19 @@ def test_write_mapped_results_schema(tmp_path):
     assert payload["tasks"][0]["hits"] == 1
     assert payload["tasks"][0]["total"] == 1
     assert payload["mean_accuracy"] == 1.0
+
+
+def test_strict_single_model_server_selects_served_alias():
+    assert resolve_api_model({"data": [{"id": "kimi"}]}, None) == "kimi"
+
+
+def test_explicit_api_model_is_preserved():
+    assert resolve_api_model({"data": [{"id": "kimi"}]}, "gpt-4-0125-preview") == "gpt-4-0125-preview"
+
+
+def test_ambiguous_model_selection_fails():
+    with pytest.raises(SystemExit, match="multiple models"):
+        resolve_api_model({"data": [{"id": "kimi"}, {"id": "other"}]}, None)
 
 
 def test_build_commands_wires_pinned_pipeline():
