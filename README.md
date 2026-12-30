@@ -48,6 +48,14 @@ python -m pytest tests/
 Parity tests read the upstream oracle from `~/model/latent-sparse-attention/src`
 (override with `LSA_UPSTREAM`); they skip when it is absent.
 
+## Benchmark serving (950DT node)
+
+`serve_kimi_hsa.sh` launches a single-card OpenAI-compatible Kimi serve used
+by the decode-throughput and RULER benchmarks: `HSA_TIER_ENABLED=1` turns on
+the HSA tier, `HSA_TIER_TOPK` / `HSA_TIER_WINDOW` / `HSA_TIER_SINK` override
+the DSA-emulation profile for arm comparisons. Listens on `127.0.0.1:8100`
+(port 8100 is registered in the workspace port registry).
+
 ## LongBench QA task (real-text eval)
 
 `scripts/ruler32k_bench.py --task longbench_qa` runs a real-text QA task
